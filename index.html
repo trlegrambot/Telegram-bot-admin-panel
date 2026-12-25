@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ብር በሰው — Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9eef5;--card:#fff;--ink:#14213d;--mute:#5d6b85;--line:#c9d3e3;--gold:#a8670c;--ok:#146c43;--no:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1729;--card:#19233a;--ink:#eef2fa;--mute:#9dabc6;--line:#34415e;--gold:#f0b44c;--ok:#4cc38a;--no:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans Ethiopic",system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:20px;margin:0 0 12px}
+input,textarea,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px}
+input,textarea{width:100%;margin-bottom:8px}
+button{cursor:pointer;font-weight:600}
+button.main{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--gold)}
+nav{display:flex;gap:6px;margin:14px 0}
+nav button{flex:1}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.sum div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0;color:var(--mute)}
+.sum b{color:var(--ink)}
+.slip{background:var(--card);padding:14px;margin-bottom:12px;border-bottom:3px dashed var(--line);overflow-wrap:anywhere}
+.amt{font-size:26px;font-weight:800;color:var(--gold)}
+.mute{color:var(--mute)}
+.row{display:flex;gap:8px;margin-top:8px}
+.row button{flex:1}
+.ok{color:var(--ok)}.no{color:var(--no)}
+#msg{position:sticky;bottom:8px;background:var(--ink);color:var(--bg);padding:10px;border-radius:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>ብር በሰው — Admin</h1>
+<form id="login">
+<input id="key" type="password" placeholder="የ admin ቁልፍ" autocomplete="current-password" required>
+<button class="main">ግባ</button>
+</form>
+<div id="app" hidden>
+<div class="sum" id="sum"></div>
+<nav>
+<button data-t="pay" aria-selected="true">ክፍያዎች</button>
+<button data-t="users">ተጠቃሚዎች</button>
+<button data-t="send">መልዕክት</button>
+</nav>
+<section id="pay"></section>
+<section id="users" hidden>
+<form id="search"><input id="q" placeholder="ስም፣ username ወይም ID ፈልግ"></form>
+<div id="list"></div>
+<div class="row"><button id="prev">ቀዳሚ</button><button id="next">ቀጣይ</button></div>
+</section>
+<section id="send" hidden>
+<form id="compose">
+<input id="to" placeholder="የተጠቃሚ ID (ለሁሉም ከሆነ ባዶ ተወው)" inputmode="numeric">
+<textarea id="text" rows="5" placeholder="መልዕክትህን ጻፍ"></textarea>
+<label class="mute">ፎቶ (ካስፈለገ)<input id="photo" type="file" accept="image/*"></label>
+<button class="main" id="sendBtn">መልዕክቱን ላክ</button>
+</form>
+</section>
+</div>
+<p id="msg" role="status" hidden></p>
+</main>
+<script>
+const API='https://xezpzvsfsudlqlzflaor.supabase.co/functions/v1/admin-api';
+const $=id=>document.getElementById(id);
+let key='',page=0,timer;
+const etb=n=>Number(n).toFixed(2)+' ETB';
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function say(t){$('msg').textContent=t;$('msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,5000)}
+async function api(action,data={}){
+  const f=new FormData();f.set('action',action);
+  for(const k in data)if(data[k]!=null)f.set(k,data[k]);
+  let r;
+  try{r=await fetch(API,{method:'POST',headers:{'x-admin-key':key},body:f})}
+  catch(e){say('ከሰርቨሩ ጋር መገናኘት አልተቻለም። ኢንተርኔትህን አረጋግጥ።');throw e}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){say({key:'ቁልፉ ትክክል አይደለም።',done:'ይህ ጥያቄ ቀድሞ ተስተናግዷል።',empty:'መልዕክት ጻፍ ወይም ፎቶ ምረጥ።',long:'ጽሁፉ በጣም ረጅም ነው።',id:'ID ቁጥር ብቻ መሆን አለበት።'}[j.error]||'ስህተት ተፈጥሯል። እንደገና ሞክር።');throw new Error(j.error)}
+  return j;
+}
+async function overview(){
+  const {stats:s,rows}=await api('overview');
+  $('sum').replaceChildren(...[['ተጠቃሚ',s.users],['ግብዣ',s.referrals],['Balance',etb(s.balance)],['የተከፈለ',etb(s.paid_sum)],['የሚጠብቅ',s.pending],['ድምሩ',etb(s.pending_sum)]].map(([a,b])=>{const d=el('div',a);d.append(el('b',b));return d}));
+  $('pay').replaceChildren(...rows.map(slip));
+  if(!rows.length)$('pay').append(el('p','አሁን የሚጠብቅ ጥያቄ የለም።','mute'));
+}
+function slip(w){
+  const u=w.users||{},d=el('article',null,'slip'),row=el('div',null,'row');
+  d.append(el('div',etb(w.amount),'amt'),el('div',w.method+': '+w.account),
+    el('div',(u.first_name||'-')+(u.username?' @'+u.username:'')),
+    el('div','ID '+w.user_id+' | የጋበዘው '+(u.referrals_count??0)+' | '+new Date(w.created_at).toLocaleString(),'mute'));
+  for(const [status,label,cls] of [['paid','ተከፍሏል','ok'],['rejected','ውድቅ አድርግ','no']]){
+    const b=el('button',label,cls);
+    b.onclick=async()=>{
+      if(!b.dataset.sure){b.dataset.sure=1;b.textContent='እርግጠኛ ነህ? '+label;return}
+      row.querySelectorAll('button').forEach(x=>x.disabled=true);
+      try{await api('resolve',{id:w.id,status});say('ተመዝግቧል።')}finally{overview()}
+    };
+    row.append(b);
+  }
+  d.append(row);return d;
+}
+async function users(){
+  const {rows,count}=await api('users',{page,q:$('q').value.trim()});
+  $('list').replaceChildren(el('p','ብዛት፦ '+count,'mute'),...rows.map(u=>{
+    const d=el('article',null,'slip'),b=el('button','መልዕክት ላክ');
+    b.onclick=()=>{$('to').value=u.user_id;tab('send')};
+    d.append(el('b',(u.first_name||'-')+(u.username?' @'+u.username:'')),el('div','ID '+u.user_id,'mute'),
+      el('div',etb(u.balance)+' | የጋበዘው '+u.referrals_count),b);
+    return d;
+  }));
+  $('prev').disabled=page===0;$('next').disabled=(page+1)*20>=count;
+}
+function tab(t){
+  for(const b of document.querySelectorAll('nav button')){b.setAttribute('aria-selected',b.dataset.t===t);$(b.dataset.t).hidden=b.dataset.t!==t}
+  if(t==='users')users();if(t==='pay')overview();
+}
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.t)tab(e.target.dataset.t)};
+$('login').onsubmit=async e=>{
+  e.preventDefault();key=$('key').value.trim();
+  await overview();
+  $('login').hidden=true;$('app').hidden=false;
+  let busy=false;
+  setInterval(async()=>{
+    if(busy||document.hidden||$('pay').querySelector('[data-sure]'))return;
+    busy=true;
+    try{await overview();if(!$('users').hidden)await users()}finally{busy=false}
+  },3000);
+};
+$('search').onsubmit=e=>{e.preventDefault();page=0;users()};
+$('prev').onclick=()=>{page--;users()};
+$('next').onclick=()=>{page++;users()};
+let armed=false;
+$('compose').oninput=()=>{armed=false;$('sendBtn').textContent='መልዕክቱን ላክ'};
+$('compose').onsubmit=async e=>{
+  e.preventDefault();
+  const to=$('to').value.trim()||'all';
+  if(!armed){armed=true;$('sendBtn').textContent=to==='all'?'ለሁሉም ይላክ? ለማረጋገጥ ተጫን':'ለ '+to+' ይላክ? ለማረጋገጥ ተጫን';return}
+  $('sendBtn').disabled=true;
+  try{
+    const r=await api('send',{to,text:$('text').value,photo:$('photo').files[0]});
+    say(r.queued!=null?'ለ '+r.queued+' ሰዎች በመላክ ላይ ነው።':r.sent?'ተልኳል።':'አልደረሰም።');
+    if(r.queued!=null||r.sent)$('compose').reset();
+  }finally{$('sendBtn').disabled=false;$('compose').oninput()}
+};
+</script>
+</body>
+</html>
